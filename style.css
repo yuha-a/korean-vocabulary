@@ -45,3 +45,5 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 input[type=checkbox], progress { accent-color: var(--serenity); }
 input::placeholder { color: var(--muted); }
 a { color: var(--link); }
+
+.master-hero{font-size:42px;font-weight:750;text-align:center;color:var(--link)}.master-meter{display:grid;gap:4px;margin:9px 0}.meter-label{display:flex;justify-content:space-between;gap:8px;font-size:13px}.master-meter progress{height:10px;appearance:none;border:0;border-radius:8px;overflow:hidden;background:var(--line)}.master-meter progress::-webkit-progress-bar{background:var(--line)}.master-meter progress::-webkit-progress-value{background:var(--serenity);border-radius:8px}.master-meter.ja progress::-webkit-progress-value{background:var(--rose)}.master-meter progress::-moz-progress-bar{background:var(--serenity)}.master-meter.ja progress::-moz-progress-bar{background:var(--rose)}.master-range{border-top:1px solid var(--line);padding:6px 0}.muted{font-size:12px;color:var(--muted)}
