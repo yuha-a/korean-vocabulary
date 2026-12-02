@@ -1,11 +1,11 @@
 :root {
     color-scheme: light dark;
-    --bg: #f5f5f2;
+    --bg: #fdeef2;
     --panel: #fff;
     --ink: #202622;
     --muted: #657069;
     --line: #d5ddd7;
-    --accent: #245b49;
+    --accent: #add8e6;
     --on: #fff
 }
 
