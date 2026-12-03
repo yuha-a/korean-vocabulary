@@ -1,14 +1,14 @@
 'use strict';
 const $=id=>document.getElementById(id), KEY='hanwords-v1';
 const key=w=>JSON.stringify([w.category,w.id]);
-let state={words:[],stats:{},days:{}}, quiz=[], pos=0, graded=false, correct=0, wrong=0, limit=50, editing=null;
+let state={words:[],stats:{},days:{},variants:[]}, quiz=[], pos=0, graded=false, correct=0, wrong=0, limit=50, editing=null;
 function save(next=state){try{localStorage.setItem(KEY,JSON.stringify(next));state=next;return true}catch(e){alert('保存できませんでした。端末の空き容量を確認し、バックアップしてください。');return false}}
 function parseCSV(text){const rows=[];let row=[],cell='',quoted=false;text=text.replace(/^\uFEFF/,'');for(let i=0;i<text.length;i++){let c=text[i];if(quoted){if(c==='"'&&text[i+1]==='"'){cell+='"';i++}else if(c==='"')quoted=false;else cell+=c}else if(c==='"'&&cell==='')quoted=true;else if(c===','){row.push(cell);cell=''}else if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell=''}else cell+=c}if(quoted)throw Error('CSVの引用符が閉じていません');if(cell||row.length){row.push(cell);rows.push(row)}return rows.filter(r=>r.some(c=>c.trim()))}
 function validate(w){if(!w||!Number.isSafeInteger(Number(w.id))||Number(w.id)<1||![w.korean,w.japanese,w.category].every(v=>typeof v==='string'&&v.trim()))throw Error('番号・韓国語・日本語・分類を確認してください');return {id:Number(w.id),korean:w.korean.trim(),japanese:w.japanese.trim(),category:w.category.trim()}}
 function wordsFromCSV(text){const rows=parseCSV(text),h=rows.shift()?.map(x=>x.trim().toLowerCase())||[],cols=['id','korean','japanese','category'];if(cols.some(c=>!h.includes(c)))throw Error('CSVの見出しは id,korean,japanese,category にしてください');return rows.map((r,i)=>{try{return validate(Object.fromEntries(cols.map(c=>[c,r[h.indexOf(c)]])))}catch(e){throw Error(`${i+2}行目: ${e.message}`)}})}
 function unique(ws){return [...new Map(ws.map(w=>[key(w),w])).values()]}
 function stopQuiz(){quiz=[];$('quiz').hidden=true;$('result').textContent=''}
-function refresh(){const old=$('deck').value;$('deck').replaceChildren(new Option('すべて',''));for(const c of [...new Set(state.words.map(w=>w.category))].sort())$('deck').add(new Option(c,c));$('deck').value=[...$('deck').options].some(o=>o.value===old)?old:'';renderList();renderHistory()}
+function refresh(){renderVariants();const old=$('deck').value;$('deck').replaceChildren(new Option('すべて',''));for(const c of [...new Set(state.words.map(w=>w.category))].sort())$('deck').add(new Option(c,c));$('deck').value=[...$('deck').options].some(o=>o.value===old)?old:'';renderList();renderHistory()}
 function renderList(){const q=$('search').value.trim().toLowerCase(), list=state.words.filter(w=>[w.id,w.korean,w.japanese,w.category].some(v=>String(v).toLowerCase().includes(q))).sort((a,b)=>a.category.localeCompare(b.category)||a.id-b.id);$('count').textContent=`${list.length}件（全${state.words.length}件）`;$('wordList').replaceChildren();for(const w of list.slice(0,limit)){const r=document.createElement('div');r.className='entry';const d=document.createElement('div'),s=document.createElement('small');d.textContent=`${w.korean} — ${w.japanese}`;s.textContent=`${w.category} / ${w.id} / 総合 ${mastery(w,'random')}%（韓日 ${mastery(w,'ko')}%・日韓 ${mastery(w,'ja')}%）`;d.append(document.createElement('br'),s);const edit=document.createElement('button'),del=document.createElement('button');edit.textContent='編集';del.textContent='削除';edit.onclick=()=>{editing=key(w);$('eid').value=w.id;$('eko').value=w.korean;$('eja').value=w.japanese;$('ecat').value=w.category;$('editor').scrollIntoView({block:'center'})};del.onclick=()=>{if(!confirm(`${w.korean} を削除しますか？`))return;const stats={...state.stats};delete stats[key(w)];if(save({...state,words:state.words.filter(x=>key(x)!==key(w)),stats})){stopQuiz();refresh()}};r.append(d,edit,del);$('wordList').append(r)}$('more').hidden=list.length<=limit}
 function directional(w,dir){return state.stats[key(w)]?.directions?.[dir]||{right:0,wrong:0,streak:0};}
 function mastery(w,dir){if(dir==='random')return (mastery(w,'ko')+mastery(w,'ja'))/2;return Math.min(4,directional(w,dir).streak)*25;}
@@ -19,26 +19,82 @@ function renderMastery(){const sel=$('masterDeck'),old=sel.value;sel.replaceChil
 $('masterDeck').onchange=renderMastery;
 function renderHistory(){const entries=Object.entries(state.days).sort(([a],[b])=>b.localeCompare(a)),sum=entries.reduce((a,[,d])=>({right:a.right+d.right,wrong:a.wrong+d.wrong}),{right:0,wrong:0});$('summary').textContent=`累計 ${sum.right+sum.wrong}問 / 正答率 ${sum.right+sum.wrong?Math.round(sum.right/(sum.right+sum.wrong)*100):0}%`;$('days').replaceChildren();for(const [day,d] of entries){const p=document.createElement('p');p.textContent=`${day}：${d.right+d.wrong}問（正解 ${d.right} / 不正解 ${d.wrong}）`;$('days').append(p)}renderMastery()}
 function dayKey(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-function splitMeanings(value){return value.split('、').map(v=>v.trim().normalize('NFC'))}
+// Japanese answer comparison only: unify kana script, round-parenthesis width and optional leading grammar markers.
+function normalizeJapanese(value){
+  return value.trim().normalize('NFC')
+    .replace(/[ァ-ヶヽヾ]/g, ch=>String.fromCharCode(ch.charCodeAt(0)-0x60))
+    .replace(/（/g,'(').replace(/）/g,')')
+    .replace(/［/g,'[').replace(/］/g,']')
+    .replace(/^[〜～~\-－]+\s*/u,'');
+}
+function variantMap(pairs){
+  const parents=new Map();
+  function root(x){while(parents.has(x)&&parents.get(x)!==x)x=parents.get(x);return x}
+  for(const [left,right] of pairs){const a=normalizeJapanese(left),b=normalizeJapanese(right);if(!a||!b)continue;const r=root(a),t=root(b);if(r!==t)parents.set(t,r)}
+  return x=>root(x);
+}
+function validateVariants(pairs){
+  if(!Array.isArray(pairs))throw Error('表記揺れ辞書の形式が不正です');
+  return pairs.map(p=>{if(!Array.isArray(p)||p.length!==2||!p.every(x=>typeof x==='string'&&x.trim()&&!x.includes('、')))throw Error('辞書は1つの訳につき1組（「、」なし）で登録してください');return p.map(x=>x.trim())});
+}
+function variantPairs(){return [...DEFAULT_VARIANTS,...(state.variants||[])]}
+// Expand only unambiguous one-kanji alternatives: 下[降]りてくる.
+// Other bracketed notes remain literal, not optional.
+function meaningOptions(value,canonical){
+  const text=normalizeJapanese(value), options=new Set([text]);
+  const pattern=/(\p{Script=Han})\[(\p{Script=Han})\]/u;
+  const queue=[text];
+  while(queue.length){
+    const current=queue.pop(), m=pattern.exec(current);
+    if(!m)continue;
+    for(const ch of [m[1],m[2]]){
+      const next=current.slice(0,m.index)+ch+current.slice(m.index+m[0].length);
+      if(!options.has(next)){options.add(next);queue.push(next)}
+    }
+    if(options.size>256)break; // bound expansion for malformed or unusually long entries
+  }
+  return new Set([...options].map(canonical));
+}
+function matchMeanings(actual,target){
+  const canonical=variantMap(variantPairs());
+  const a=actual.split('、').map(v=>canonical(normalizeJapanese(v)));
+  const b=target.split('、').map(v=>meaningOptions(v,canonical));
+  if(a.length!==b.length||a.some(v=>!v))return false;
+  // One-to-one matching keeps duplicates and required meaning counts intact.
+  const assigned=Array(b.length).fill(-1);
+  function assign(i,seen){
+    for(let j=0;j<b.length;j++){
+      if(seen.has(j)||!b[j].has(a[i]))continue;
+      seen.add(j);
+      if(assigned[j]===-1||assign(assigned[j],seen)){assigned[j]=i;return true}
+    }
+    return false;
+  }
+  return a.every((_,i)=>assign(i,new Set()));
+}
+function renderVariants(){ $('variantCount').textContent=`標準辞書 ${DEFAULT_VARIANTS.length}組 / 追加辞書 ${(state.variants||[]).length}組`; }
+$('variantForm').onsubmit=e=>{e.preventDefault();try{const pairs=validateVariants([[$('variantCanonical').value,$('variantAlias').value]]);if(save({...state,variants:[...(state.variants||[]),...pairs]})){e.target.reset();renderVariants()}}catch(err){alert(err.message)}};
+$('variantCsv').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const rows=parseCSV(await file.text()),head=rows.shift()?.map(x=>x.trim().toLowerCase());if(!head||!head.includes('canonical')||!head.includes('variant'))throw Error('見出しは canonical,variant にしてください');const pairs=validateVariants(rows.map(r=>[r[head.indexOf('canonical')],r[head.indexOf('variant')]]));const uniquePairs=[...new Map([...(state.variants||[]),...pairs].map(p=>[JSON.stringify(p),p])).values()];if(save({...state,variants:uniquePairs})){renderVariants();alert(`${pairs.length}組を読み込みました`)}}catch(err){alert(err.message)}finally{e.target.value=''}};
+$('variantExport').onclick=()=>download('japanese_variants.csv','\uFEFFcanonical,variant\r\n'+variantPairs().map(p=>p.map(esc).join(',')).join('\r\n'),'text/csv;charset=utf-8');
+$('variantReset').onclick=()=>{if(confirm('追加辞書のみ削除しますか？ 標準辞書は残ります。')&&save({...state,variants:[]}))renderVariants()};
 function isExactAnswer(input,expected,dir){
   const actual=input.trim().normalize('NFC'), target=expected.trim().normalize('NFC');
   if(!actual)return false;
   if(dir==='ja')return actual===target;
-  const a=splitMeanings(actual).sort(), b=splitMeanings(target).sort();
-  return a.length===b.length && a.every((v,i)=>v!==''&&v===b[i]);
+  return matchMeanings(actual,target);
 }
 function show(){const item=quiz[pos];if(!item)return;graded=false;const field=item.dir==='ko'?'korean':'japanese';$('word').textContent=item.w[field];$('word').lang=field==='korean'?'ko':'ja';$('side').textContent='問題';$('progress').textContent=`${pos+1} / ${quiz.length}　No.${item.w.id}`;$('bar').max=quiz.length;$('bar').value=pos;$('score').textContent=`正解 ${correct} / 不正解 ${wrong}`;$('answer').value='';$('answer').disabled=false;$('answer').lang=item.dir==='ko'?'ja':'ko';$('answerLabel').textContent=item.dir==='ko'?'日本語で回答（複数の訳は「、」で区切る）':'ハングルで回答';$('answer').placeholder=item.dir==='ko'?'日本語訳を入力':'한국어 입력';$('feedback').textContent='';$('checkAnswer').disabled=false;$('nextAnswer').hidden=true;}
 $('start').onclick=()=>{const from=$('from').value?Number($('from').value):1,to=$('to').value?Number($('to').value):Infinity;if(from<1||to<from||!Number.isInteger(from)||(to!==Infinity&&!Number.isInteger(to))){alert('範囲を確認してください');return}const dir=$('direction').value,filter=$('masterFilter').value;const eligible=(w,d)=>{const m=mastery(w,d),st=directional(w,d);return (!$('weak').checked||(st.right+st.wrong?st.last==='wrong':state.stats[key(w)]?.last==='wrong'))&&(filter==='all'||filter==='low'&&m<=50||filter==='notFull'&&m<100||filter==='new'&&!studied(w,d))};let items=state.words.filter(w=>(!$('deck').value||w.category===$('deck').value)&&w.id>=from&&w.id<=to).sort((a,b)=>a.id-b.id).flatMap(w=>{const ds=(dir==='random'?['ko','ja']:[dir]).filter(d=>eligible(w,d));if(!ds.length)return [];return [{w,dir:ds[Math.floor(Math.random()*ds.length)],seen:false}]});if(!items.length){stopQuiz();$('result').textContent='対象の単語がありません。';return}if($('lowFirst').checked)items.sort((a,b)=>mastery(a.w,a.dir)-mastery(b.w,b.dir));else if($('shuffle').checked)for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]]}quiz=items;pos=correct=wrong=0;graded=false;$('result').textContent='';$('quiz').hidden=false;show();$('quiz').scrollIntoView({block:'start'})};
 $('answerForm').onsubmit=e=>{e.preventDefault();const item=quiz[pos];if(!item||graded)return;const input=$('answer').value;const expected=item.w[item.dir==='ko'?'japanese':'korean'];grade(isExactAnswer(input,expected,item.dir),expected,input);};
 function grade(ok,expected,input){const item=quiz[pos];if(!item||graded)return;const k=key(item.w),s=state.stats[k]||{right:0,wrong:0,streak:0},day=dayKey(),d=state.days[day]||{right:0,wrong:0};const ds=directional(item.w,item.dir);const directions={...s.directions,[item.dir]:{right:ds.right+Number(ok),wrong:ds.wrong+Number(!ok),streak:ok?ds.streak+1:0,last:ok?'right':'wrong'}};const next={...state,stats:{...state.stats,[k]:{right:s.right+Number(ok),wrong:s.wrong+Number(!ok),streak:ok?s.streak+1:0,last:ok?'right':'wrong',directions}},days:{...state.days,[day]:{right:d.right+Number(ok),wrong:d.wrong+Number(!ok)}}};if(!save(next))return;graded=true;if(ok)correct++;else wrong++;$('feedback').textContent=`${ok?'正解！':'不正解'}\nあなたの回答：${input||'（未回答）'}\n正解：${expected}`;$('answer').disabled=true;$('checkAnswer').disabled=true;$('nextAnswer').hidden=false;$('nextAnswer').textContent=pos+1===quiz.length?'結果を見る':'次の問題';$('bar').value=pos+1;$('score').textContent=`正解 ${correct} / 不正解 ${wrong}`;renderHistory();}
 $('nextAnswer').onclick=()=>{if(!graded||!quiz[pos])return;pos++;if(pos>=quiz.length){$('quiz').hidden=true;$('result').textContent=`学習完了！ ${quiz.length}問中 ${correct}問正解（${Math.round(correct/quiz.length*100)}%）`;quiz=[]}else{show();$('answer').focus()}};
-$('csv').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const ws=wordsFromCSV(await f.text());if(!ws.length)throw Error('単語がありません');const replace=$('importMode').value==='replace';if(replace&&!confirm('全単語と学習記録を上書きしますか？'))return;const words=unique(replace?ws:[...state.words,...ws]);const stats=replace?{}:{...state.stats};if(!replace){const old=new Map(state.words.map(w=>[key(w),w]));for(const w of ws){const prior=old.get(key(w));if(prior&&(prior.korean!==w.korean||prior.japanese!==w.japanese))delete stats[key(w)]}}if(save({words,stats,days:replace?{}:state.days})){stopQuiz();refresh();$('importStatus').textContent=`${ws.length}件読み込みました。全${words.length}件。`}}catch(err){$('importStatus').textContent=err.message}finally{e.target.value=''}};
+$('csv').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const ws=wordsFromCSV(await f.text());if(!ws.length)throw Error('単語がありません');const replace=$('importMode').value==='replace';if(replace&&!confirm('全単語と学習記録を上書きしますか？'))return;const words=unique(replace?ws:[...state.words,...ws]);const stats=replace?{}:{...state.stats};if(!replace){const old=new Map(state.words.map(w=>[key(w),w]));for(const w of ws){const prior=old.get(key(w));if(prior&&(prior.korean!==w.korean||prior.japanese!==w.japanese))delete stats[key(w)]}}if(save({...state,words,stats,days:replace?{}:state.days})){stopQuiz();refresh();$('importStatus').textContent=`${ws.length}件読み込みました。全${words.length}件。`}}catch(err){$('importStatus').textContent=err.message}finally{e.target.value=''}};
 function clearEditor(){editing=null;$('editor').reset()}
 $('clearEdit').onclick=clearEditor;$('editor').onsubmit=e=>{e.preventDefault();try{const w=validate({id:$('eid').value,korean:$('eko').value,japanese:$('eja').value,category:$('ecat').value}),k=key(w);if(state.words.some(x=>key(x)===k)&&editing!==k&&!confirm('同じ分類・番号の単語を上書きしますか？'))return;const stats={...state.stats};if(editing&&editing!==k)delete stats[editing];const prior=state.words.find(x=>key(x)===k);if(prior&&(prior.korean!==w.korean||prior.japanese!==w.japanese))delete stats[k];if(save({...state,words:unique([...state.words.filter(x=>key(x)!==editing),w]),stats})){clearEditor();stopQuiz();refresh()}}catch(err){alert(err.message)}};
 $('search').oninput=()=>{limit=50;renderList()};$('more').onclick=()=>{limit+=50;renderList()};
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type})),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-const esc=v=>'"'+String(v).replaceAll('"','""')+'"';$('exportCsv').onclick=()=>download('words.csv','\uFEFFid,korean,japanese,category\r\n'+state.words.map(w=>[w.id,w.korean,w.japanese,w.category].map(esc).join(',')).join('\r\n'),'text/csv;charset=utf-8');$('backup').onclick=()=>download(`hanwords-${dayKey()}.json`,JSON.stringify({version:3,...state},null,2),'application/json');
-function readState(raw){if(!raw||!Array.isArray(raw.words)||!raw.stats||!raw.days)throw Error('バックアップ形式が不正です');const words=unique(raw.words.map(validate)),stats={},days={};const nonneg=n=>Number.isSafeInteger(n)&&n>=0;for(const w of words){const k=key(w),s=raw.stats[k];if(s&&[s.right,s.wrong,s.streak].every(nonneg)&&['right','wrong'].includes(s.last)){const directions={};for(const dir of ['ko','ja']){const d=s.directions?.[dir];if(d&&[d.right,d.wrong,d.streak].every(nonneg)&&['right','wrong'].includes(d.last))directions[dir]=d}stats[k]={...s,directions}}}for(const [k,d] of Object.entries(raw.days)){if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&d&&nonneg(d.right)&&nonneg(d.wrong))days[k]=d}return {words,stats,days}}
+const esc=v=>'"'+String(v).replaceAll('"','""')+'"';$('exportCsv').onclick=()=>download('words.csv','\uFEFFid,korean,japanese,category\r\n'+state.words.map(w=>[w.id,w.korean,w.japanese,w.category].map(esc).join(',')).join('\r\n'),'text/csv;charset=utf-8');$('backup').onclick=()=>download(`hanwords-${dayKey()}.json`,JSON.stringify({version:4,...state},null,2),'application/json');
+function readState(raw){if(!raw||!Array.isArray(raw.words)||!raw.stats||!raw.days)throw Error('バックアップ形式が不正です');const words=unique(raw.words.map(validate)),stats={},days={};const nonneg=n=>Number.isSafeInteger(n)&&n>=0;for(const w of words){const k=key(w),s=raw.stats[k];if(s&&[s.right,s.wrong,s.streak].every(nonneg)&&['right','wrong'].includes(s.last)){const directions={};for(const dir of ['ko','ja']){const d=s.directions?.[dir];if(d&&[d.right,d.wrong,d.streak].every(nonneg)&&['right','wrong'].includes(d.last))directions[dir]=d}stats[k]={...s,directions}}}for(const [k,d] of Object.entries(raw.days)){if(/^\d{4}-\d{2}-\d{2}$/.test(k)&&d&&nonneg(d.right)&&nonneg(d.wrong))days[k]=d}return {words,stats,days,variants:validateVariants(raw.variants||[])}}
 $('restore').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const next=readState(JSON.parse(await f.text()));if(confirm('現在の単語と学習記録を上書きしますか？')&&save(next)){stopQuiz();refresh();alert('復元しました')}}catch(err){alert(err.message)}finally{e.target.value=''}};
 $('resetHistory').onclick=()=>{if(confirm('学習記録をすべて初期化しますか？')&&save({...state,stats:{},days:{}})){stopQuiz();refresh()}};
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>{for(const x of document.querySelectorAll('nav button')){x.classList.toggle('active',x===b);$(x.dataset.tab).hidden=x!==b}};
