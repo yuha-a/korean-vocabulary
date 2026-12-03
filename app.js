@@ -17,7 +17,25 @@ function avg(ws,dir){return ws.length?Math.round(ws.reduce((a,w)=>a+mastery(w,di
 function meter(parent,label,value,cls=''){const row=document.createElement('div');row.className='master-meter '+cls;const text=document.createElement('div');text.className='meter-label';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value+'%';text.append(a,b);const bar=document.createElement('progress');bar.max=100;bar.value=value;bar.setAttribute('aria-label',label);row.append(text,bar);parent.append(row);}
 function renderMastery(){const sel=$('masterDeck'),old=sel.value;sel.replaceChildren(new Option('すべて',''));for(const c of [...new Set(state.words.map(w=>w.category))].sort())sel.add(new Option(c,c));sel.value=[...sel.options].some(o=>o.value===old)?old:'';const ws=state.words.filter(w=>!sel.value||w.category===sel.value),box=$('masterSummary'),ranges=$('masterRanges');box.replaceChildren();ranges.replaceChildren();const hero=document.createElement('div');hero.className='master-hero';const pct=avg(ws,'random');hero.textContent=pct+'%';box.append(hero);const info=document.createElement('p');const full=ws.filter(w=>mastery(w,'random')===100).length,un=ws.filter(w=>!studied(w,'random')).length;info.textContent=`全${ws.length}語 / 習得済み ${full}語 / 学習中 ${ws.length-full-un}語 / 未学習 ${un}語`;box.append(info);meter(box,'韓国語 → 日本語',avg(ws,'ko'),'ko');meter(box,'日本語 → 韓国語',avg(ws,'ja'),'ja');meter(box,'学習済み単語の割合',ws.length?Math.round((ws.length-un)/ws.length*100):0);const groups=new Map();for(const w of ws){const n=Math.floor((w.id-1)/100)*100+1,k=JSON.stringify([w.category,n]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(w)}for(const [k,items] of [...groups].sort(([a],[b])=>{const x=JSON.parse(a),y=JSON.parse(b);return x[0].localeCompare(y[0])||x[1]-y[1]})){const [c,n]=JSON.parse(k);const panel=document.createElement('div');panel.className='master-range';meter(panel,`${sel.value?'':c+' / '}${n}〜${n+99}（${items.length}語）`,avg(items,'random'));meter(panel,'韓 → 日',avg(items,'ko'),'ko');meter(panel,'日 → 韓',avg(items,'ja'),'ja');ranges.append(panel)}if(!ws.length)ranges.textContent='単語を登録してください。';}
 $('masterDeck').onchange=renderMastery;
-function renderHistory(){const entries=Object.entries(state.days).sort(([a],[b])=>b.localeCompare(a)),sum=entries.reduce((a,[,d])=>({right:a.right+d.right,wrong:a.wrong+d.wrong}),{right:0,wrong:0});$('summary').textContent=`累計 ${sum.right+sum.wrong}問 / 正答率 ${sum.right+sum.wrong?Math.round(sum.right/(sum.right+sum.wrong)*100):0}%`;$('days').replaceChildren();for(const [day,d] of entries){const p=document.createElement('p');p.textContent=`${day}：${d.right+d.wrong}問（正解 ${d.right} / 不正解 ${d.wrong}）`;$('days').append(p)}renderMastery()}
+function renderHistory(){
+ const entries=Object.entries(state.days).sort(([a],[b])=>b.localeCompare(a));
+ const sum=entries.reduce((a,[,d])=>({right:a.right+d.right,wrong:a.wrong+d.wrong}),{right:0,wrong:0});
+ const total=sum.right+sum.wrong, rate=total?Math.round(sum.right/total*100):0;
+ const summary=$('summary');summary.replaceChildren();
+ for(const [label,value] of [['累計問題数',`${total}問`],['累計正答率',total?`${rate}%`:'—']]){const box=document.createElement('span'),name=document.createElement('small'),val=document.createElement('strong');name.textContent=label;val.textContent=value;box.append(name,val);summary.append(box)}
+ const days=$('days');days.replaceChildren();
+ if(!entries.length){const msg=document.createElement('p');msg.className='daily-empty';msg.textContent='まだ学習記録がありません。';days.append(msg)}
+ else{
+  const wrap=document.createElement('div');wrap.className='daily-table-wrap';
+  const table=document.createElement('table');table.className='daily-table';table.setAttribute('aria-label','日別の学習記録');
+  const head=table.createTHead().insertRow();for(const label of ['日付','問題数','正解','不正解','正答率']){const th=document.createElement('th');th.scope='col';th.textContent=label;head.append(th)}
+  const body=table.createTBody();
+  for(const [day,d] of entries){const row=body.insertRow(),n=d.right+d.wrong,pct=n?Math.round(d.right/n*100):0;const date=document.createElement('th');date.scope='row';date.textContent=day;row.append(date);
+   for(const [value,cls] of [[n,''],[d.right,'daily-right'],[d.wrong,'daily-wrong']]){const td=row.insertCell();if(cls){const pill=document.createElement('span');pill.className=cls;pill.textContent=value;td.append(pill)}else td.textContent=value}
+   const td=row.insertCell(),text=document.createElement('strong'),bar=document.createElement('span'),fill=document.createElement('span');text.textContent=n?`${pct}%`:'—';bar.className='daily-bar';bar.setAttribute('aria-hidden','true');fill.style.width=`${n?d.right/n*100:0}%`;bar.append(fill);td.append(text,bar);
+  }wrap.append(table);days.append(wrap)
+ }renderMastery()
+}
 function dayKey(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 // Japanese answer comparison only: unify kana script, round-parenthesis width and optional leading grammar markers.
 function normalizeJapanese(value){
@@ -90,7 +108,12 @@ function grade(ok,expected,input){const item=quiz[pos];if(!item||graded)return;c
 function renderResult(){
  const total=correct+wrong, pct=total?Math.round(correct/total*100):0;
  $('result').textContent='';
- $('resultPie').style.setProperty('--right-share',`${total?correct/total*100:0}%`);
+ const pie=$('resultPie'),track=$('resultTrack'),arc=$('resultArc');
+ // A full circle is always present, including 100% and 0% endpoints.
+ pie.dataset.result=!total?'empty':!wrong?'all-correct':!correct?'all-wrong':'mixed';
+ arc.style.display=correct>0&&wrong>0?'':'none';
+ const circumference=2*Math.PI*41;
+ arc.setAttribute('stroke-dasharray',`${total?circumference*correct/total:0} ${circumference}`);
  $('resultPie').setAttribute('aria-label',`正解 ${correct}問、不正解 ${wrong}問、正答率 ${pct}%`);
  $('resultPct').textContent=pct+'%';
  $('resultRight').textContent=`正解 ${correct}問`;
@@ -98,7 +121,7 @@ function renderResult(){
  $('resultTotal').textContent=`全${total}問 / 正答率 ${pct}%`;
  const list=$('mistakeList');list.replaceChildren();
  $('mistakeTitle').textContent=`不正解問題（${mistakes.length}問）`;
- if(!mistakes.length){const p=document.createElement('p');p.textContent='全問正解！ 수고했어요!';list.append(p);}
+ if(!mistakes.length){const p=document.createElement('li');p.textContent='全問正解！ 수고했어요!';list.append(p);}
  for(const m of mistakes){const row=document.createElement('li');row.className='mistake';const meta=document.createElement('small');meta.textContent=`${m.category} / No.${m.id}`;row.append(meta);for(const [label,value] of [['問題',m.question],['正解',m.expected],['あなたの回答',m.input||'（未回答）']]){const line=document.createElement('div'),name=document.createElement('span'),text=document.createElement('strong');name.textContent=label;text.textContent=value;line.append(name,text);row.append(line);}list.append(row);}
  $('resultPanel').hidden=false;$('resultPanel').scrollIntoView({block:'start'});
 }
