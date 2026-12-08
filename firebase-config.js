@@ -5,4 +5,4 @@ window.HAN_FIREBASE = {
     appId: "1:112481789396:web:fcd5c1aae96daf478de241"
 };
 
-window.HAN_OWNER_UID = 'temporary';
+window.HAN_OWNER_UID = 'ZHI9wFwsC3NFTMpIyOoSlbfmboi1';
