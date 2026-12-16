@@ -1,6 +1,46 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let KEY = null;
+let spoken = null;
+function cancelSpeech() {
+  window.speechSynthesis?.cancel();
+  spoken = null;
+}
+function speak(word, rate = 1) {
+  if (!word || !window.speechSynthesis || !window.SpeechSynthesisUtterance)
+    return alert(window.hanT("読み上げに対応していません"));
+  cancelSpeech();
+  const u = new SpeechSynthesisUtterance(word);
+  u.lang = "ko-KR";
+  u.rate = rate;
+  const voice = speechSynthesis
+    .getVoices()
+    .find((v) => /^ko(?:-|_)/i.test(v.lang));
+  if (voice) u.voice = voice;
+  u.onerror = (e) => {
+    if (!["interrupted", "canceled"].includes(e.error))
+      alert(window.hanT("韓国語音声を端末で確認してください"));
+  };
+  speechSynthesis.speak(u);
+}
+function speechButton(word) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "読み上げ";
+  b.onclick = () => speak(word);
+  return b;
+}
+function showSpeech(item, after) {
+  const visible = item.dir === "ko" || after;
+  $("speechQuiz").hidden = !visible;
+  $("speakNormal").onclick = () => speak(item.w.korean);
+  $("speakSlow").onclick = () => speak(item.w.korean, 0.65);
+  if (visible && $("autoSpeech").checked && spoken !== item) {
+    speak(item.w.korean);
+    spoken = item;
+  }
+}
+
 const key = (w) => JSON.stringify([w.category, w.id]);
 let state = { words: [], stats: {}, days: {}, variants: [] },
   quiz = [],
@@ -115,7 +155,7 @@ function setStudyScreen(active) {
   document.querySelector(".language-picker").hidden = active;
 }
 function stopQuiz() {
-  window.hanExtras?.cancel();
+  cancelSpeech();
   setStudyScreen(false);
   quiz = [];
   mistakes = [];
@@ -222,7 +262,7 @@ function renderList() {
         refresh();
       }
     };
-    r.append(d, window.hanExtras.speechButton(w.korean), edit, del);
+    r.append(d, speechButton(w.korean), edit, del);
     $("wordList").append(r);
   }
   $("more").hidden = list.length <= limit;
@@ -696,7 +736,7 @@ function show() {
   $("feedback").textContent = "";
   $("checkAnswer").disabled = false;
   $("nextAnswer").hidden = true;
-  window.hanExtras?.showSpeech(item, false);
+  showSpeech(item, false);
 }
 $("start").onclick = () => {
   const from = $("from").value ? Number($("from").value) : 1,
@@ -908,7 +948,7 @@ function grade(ok, expected, input, pairs = []) {
   }
   $("feedback").textContent =
     `${ok ? "正解！" : "不正解"}\nあなたの回答：${input || "（未回答）"}\n正解：${expected}`;
-  window.hanExtras?.showSpeech(item, true);
+  showSpeech(item, true);
   $("answer").disabled = true;
   $("checkAnswer").disabled = true;
   $("nextAnswer").hidden = false;
@@ -974,7 +1014,7 @@ function renderResult() {
       line.append(name, text);
       row.append(line);
     }
-    row.append(window.hanExtras.speechButton(m.korean));
+    row.append(speechButton(m.korean));
     list.append(row);
   }
   $("resultPanel").hidden = false;

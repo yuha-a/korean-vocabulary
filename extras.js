@@ -2,47 +2,8 @@
 (() => {
   let account = null,
     generation = 0,
-    spoken = null,
     controller;
   const t = (s) => window.hanT(s);
-  function cancel() {
-    window.speechSynthesis?.cancel();
-    spoken = null;
-  }
-  function speak(word, rate = 1) {
-    if (!word || !window.speechSynthesis || !window.SpeechSynthesisUtterance)
-      return alert(t("読み上げに対応していません"));
-    cancel();
-    const u = new SpeechSynthesisUtterance(word);
-    u.lang = "ko-KR";
-    u.rate = rate;
-    const voice = speechSynthesis
-      .getVoices()
-      .find((v) => /^ko(?:-|_)/i.test(v.lang));
-    if (voice) u.voice = voice;
-    u.onerror = (e) => {
-      if (!["interrupted", "canceled"].includes(e.error))
-        alert(t("韓国語音声を端末で確認してください"));
-    };
-    speechSynthesis.speak(u);
-  }
-  function speechButton(word) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = "読み上げ";
-    b.onclick = () => speak(word);
-    return b;
-  }
-  function showSpeech(item, after) {
-    const visible = item.dir === "ko" || after;
-    $("speechQuiz").hidden = !visible;
-    $("speakNormal").onclick = () => speak(item.w.korean);
-    $("speakSlow").onclick = () => speak(item.w.korean, 0.65);
-    if (visible && $("autoSpeech").checked && spoken !== item) {
-      speak(item.w.korean);
-      spoken = item;
-    }
-  }
   async function request(action, payload, signal) {
     if (!window.HAN_AI_ENDPOINT) throw Error(t("AI接続先が未設定です"));
     const token = await window.hanSync.token();
@@ -220,7 +181,7 @@
   function reset(next) {
     generation++;
     controller?.abort();
-    cancel();
+    cancelSpeech();
     account = next;
     renderRows([]);
     for (const id of [
@@ -246,5 +207,5 @@
       if (account)
         localStorage.setItem(account + ":" + id, $(id).checked ? "1" : "0");
     };
-  window.hanExtras = { speechButton, showSpeech, cancel, judge, reset };
+  window.hanExtras = { judge, reset };
 })();

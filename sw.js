@@ -1,10 +1,10 @@
-const CACHE_NAME = "hanwords-v36-ai-speech";
+const CACHE_NAME = "hanwords-v361-speech-fix";
 const CORE = [
   "./",
   "./index.html",
   "./style.css",
-  "./app.js",
-  "./extras.js",
+  "./app.js?v=361",
+  "./extras.js?v=361",
   "./ai-config.js",
   "./i18n.js",
   "./variants.js",
