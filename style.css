@@ -611,3 +611,18 @@ a {
   cursor: pointer;
   font-weight: 600;
 }
+
+.photo-row {
+  display: grid;
+  grid-template-columns: 24px 65px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0;
+}
+.photo-row input {
+  min-width: 0;
+  width: 100%;
+}
+#speechQuiz[hidden] {
+  display: none;
+}

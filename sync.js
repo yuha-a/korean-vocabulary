@@ -45,6 +45,10 @@ function schedule() {
   timer = setTimeout(sync, 1200);
 }
 window.hanSync = {
+  async token() {
+    if (!uid || auth?.currentUser?.uid !== uid) throw Error("Login required");
+    return auth.currentUser.getIdToken();
+  },
   changed() {
     if (uid) schedule();
   },

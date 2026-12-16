@@ -115,6 +115,7 @@ function setStudyScreen(active) {
   document.querySelector(".language-picker").hidden = active;
 }
 function stopQuiz() {
+  window.hanExtras?.cancel();
   setStudyScreen(false);
   quiz = [];
   mistakes = [];
@@ -221,7 +222,7 @@ function renderList() {
         refresh();
       }
     };
-    r.append(d, edit, del);
+    r.append(d, window.hanExtras.speechButton(w.korean), edit, del);
     $("wordList").append(r);
   }
   $("more").hidden = list.length <= limit;
@@ -456,7 +457,7 @@ function dayKey() {
 function normalizeJapanese(value) {
   return value
     .trim()
-    .normalize("NFC")
+    .normalize("NFKC")
     .replace(/[ァ-ヶヽヾ]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0x60),
     )
@@ -517,6 +518,15 @@ function meaningOptions(value, canonical) {
       }
     }
     if (options.size > 256) break; // bound expansion for malformed or unusually long entries
+  }
+  for (const option of [...options]) {
+    const stripped = option
+      .replace(
+        /\((?:肯定的な表現|否定的な表現|丁寧な表現|口語|文語|比喩|敬語)\)$/u,
+        "",
+      )
+      .trim();
+    if (stripped) options.add(stripped);
   }
   return new Set([...options].map(canonical));
 }
@@ -686,6 +696,7 @@ function show() {
   $("feedback").textContent = "";
   $("checkAnswer").disabled = false;
   $("nextAnswer").hidden = true;
+  window.hanExtras?.showSpeech(item, false);
 }
 $("start").onclick = () => {
   const from = $("from").value ? Number($("from").value) : 1,
@@ -775,44 +786,103 @@ $("backStudy").onclick = () => {
   returnToStudy();
 };
 $("backResult").onclick = returnToStudy;
-$("answerForm").onsubmit = (e) => {
+$("answerForm").onsubmit = async (e) => {
   e.preventDefault();
   const item = quiz[pos];
   if (!item || graded) return;
   const input = $("answer").value;
   const expected = expectedFor(item);
-  grade(isExactAnswer(input, expected, item.dir, quizMode), expected, input);
+  if ($("checkAnswer").disabled) return;
+  let ok = isExactAnswer(input, expected, item.dir, quizMode),
+    pairs = [];
+  if (!ok && input.trim() && item.dir === "ko" && $("aiGrade").checked) {
+    const account = KEY,
+      mode = quizMode;
+    $("checkAnswer").disabled = $("answer").disabled = true;
+    $("feedback").textContent = window.hanT("AI判定中…");
+    try {
+      pairs = await window.hanExtras.judge(input, expected);
+      if (KEY !== account || quiz[pos] !== item || graded) return;
+      const previous = state.variants;
+      try {
+        state.variants = [...previous, ...pairs];
+        ok = isExactAnswer(input, expected, item.dir, mode);
+      } finally {
+        state.variants = previous;
+      }
+      if (
+        ok &&
+        pairs.length &&
+        confirm(
+          window.hanT(
+            "AIが同じ単語の別表記と判定しました。辞書に登録しますか？",
+          ) +
+            "\n" +
+            pairs.map((p) => p.join(" = ")).join("\n"),
+        )
+      ) {
+        if (
+          !save({
+            ...state,
+            variants: validateVariants([...state.variants, ...pairs]),
+          })
+        )
+          pairs = [];
+      }
+    } catch (err) {
+      if (KEY !== account || quiz[pos] !== item) return;
+      $("feedback").textContent =
+        window.hanT(
+          "AI判定に失敗しました。再試行するかAI判定をOFFにしてください。",
+        ) +
+        " " +
+        err.message;
+      $("checkAnswer").disabled = $("answer").disabled = false;
+      return;
+    }
+    if (KEY !== account || quiz[pos] !== item) return;
+    $("checkAnswer").disabled = $("answer").disabled = false;
+  }
+  grade(ok, expected, input, pairs);
 };
-function grade(ok, expected, input) {
+function grade(ok, expected, input, pairs = []) {
   const item = quiz[pos];
   if (!item || graded) return;
   const day = dayKey(),
     d = state.days[day] || { right: 0, wrong: 0 },
     stats = { ...state.stats };
-  for (const w of item.members || [item.w]) {
-    const k = key(w),
-      s = stats[k] || { right: 0, wrong: 0, streak: 0 },
-      ds = directional(w, item.dir);
-    const rowOk =
-      item.dir === "ko" && quizMode === "any"
-        ? splitMeanings(w.japanese).every((m) => matchMeanings(input, m, "any"))
-        : ok;
-    const directions = {
-      ...s.directions,
-      [item.dir]: {
-        right: ds.right + Number(rowOk),
-        wrong: ds.wrong + Number(!rowOk),
-        streak: rowOk ? ds.streak + 1 : 0,
+  const previousVariants = state.variants;
+  state.variants = [...previousVariants, ...pairs];
+  try {
+    for (const w of item.members || [item.w]) {
+      const k = key(w),
+        s = stats[k] || { right: 0, wrong: 0, streak: 0 },
+        ds = directional(w, item.dir);
+      const rowOk =
+        item.dir === "ko" && quizMode === "any"
+          ? splitMeanings(w.japanese).every((m) =>
+              matchMeanings(input, m, "any"),
+            )
+          : ok;
+      const directions = {
+        ...s.directions,
+        [item.dir]: {
+          right: ds.right + Number(rowOk),
+          wrong: ds.wrong + Number(!rowOk),
+          streak: rowOk ? ds.streak + 1 : 0,
+          last: rowOk ? "right" : "wrong",
+        },
+      };
+      stats[k] = {
+        right: s.right + Number(rowOk),
+        wrong: s.wrong + Number(!rowOk),
+        streak: rowOk ? s.streak + 1 : 0,
         last: rowOk ? "right" : "wrong",
-      },
-    };
-    stats[k] = {
-      right: s.right + Number(rowOk),
-      wrong: s.wrong + Number(!rowOk),
-      streak: rowOk ? s.streak + 1 : 0,
-      last: rowOk ? "right" : "wrong",
-      directions,
-    };
+        directions,
+      };
+    }
+  } finally {
+    state.variants = previousVariants;
   }
   const next = {
     ...state,
@@ -828,6 +898,7 @@ function grade(ok, expected, input) {
   else {
     wrong++;
     mistakes.push({
+      korean: item.w.korean,
       id: item.w.id,
       category: item.w.category,
       question: item.w[item.dir === "ko" ? "korean" : "japanese"],
@@ -837,6 +908,7 @@ function grade(ok, expected, input) {
   }
   $("feedback").textContent =
     `${ok ? "正解！" : "不正解"}\nあなたの回答：${input || "（未回答）"}\n正解：${expected}`;
+  window.hanExtras?.showSpeech(item, true);
   $("answer").disabled = true;
   $("checkAnswer").disabled = true;
   $("nextAnswer").hidden = false;
@@ -902,6 +974,7 @@ function renderResult() {
       line.append(name, text);
       row.append(line);
     }
+    row.append(window.hanExtras.speechButton(m.korean));
     list.append(row);
   }
   $("resultPanel").hidden = false;
@@ -1132,6 +1205,7 @@ window.hanBridge = {
     $("studyLabel").value = "";
     $("masterLabel").value = "";
     KEY = "hanwords-v3:" + uid;
+    window.hanExtras?.reset(KEY);
     const raw = localStorage.getItem(KEY);
     state = raw
       ? readState(JSON.parse(raw))
@@ -1148,6 +1222,7 @@ window.hanBridge = {
       localStorage.removeItem(KEY);
       localStorage.removeItem(KEY + ":mode");
     }
+    window.hanExtras?.reset(null);
     KEY = null;
     state = { words: [], stats: {}, days: {}, variants: [] };
     stopQuiz();

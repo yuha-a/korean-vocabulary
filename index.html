@@ -56,6 +56,8 @@
                                 title="複数の意味がある単語" aria-label="複数の意味がある単語" hidden>★</span></div><small
                             id="activeMode"></small>
                     </div>
+                    <div id="speechQuiz" class="actions" hidden><button type="button"
+                            id="speakNormal">読み上げ</button><button type="button" id="speakSlow">ゆっくり再生</button></div>
                     <form id="answerForm"><label id="answerLabel" for="answer">答えを入力</label><input id="answer"
                             type="text" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"
                             placeholder="答えを入力"><button id="checkAnswer" class="primary" type="submit">採点する</button>
@@ -86,15 +88,28 @@
                 </div>
             </section>
             <section id="manage" hidden>
+                <div class="panel" id="photoPanel">
+                    <h2>写真から単語登録</h2>
+                    <p>写真をAIに送信して単語を抽出します。登録前に確認してください。</p>
+                    <label>写真<input id="photoFiles" type="file" accept="image/*" multiple></label>
+                    <label>分類<input id="photoCategory"></label><label>ラベル<input id="photoLabel"
+                            list="labelOptions"></label>
+                    <label>開始番号（空欄は自動採番）<input id="photoStart" type="number" min="1" step="1"></label>
+                    <button id="photoExtract" class="primary">写真から抽出</button>
+                    <p id="photoStatus" role="status"></p>
+                    <div id="photoRows"></div><button id="photoAdd" hidden>選択した単語を登録</button>
+                </div>
                 <div class="panel">
-                    <h2>CSV読み込み</h2>
-                    <p>UTF-8 CSV：id,korean,japanese,category,label</p><a
-                        href="data:text/csv;charset=utf-8,id%2Ckorean%2Cjapanese%2Ccategory%2Clabel%0A"
-                        download="template.csv">サンプルCSV</a><label>取り込み方式<select id="importMode">
-                            <option value="merge">追加・更新（分類＋番号が同じ単語を更新）</option>
-                            <option value="replace">全単語を差し替え（学習記録も初期化）</option>
-                        </select></label><input type="file" id="csv" accept=".csv,text/csv">
-                    <p id="importStatus" role="status"></p>
+                    <details>
+                        <summary>詳細設定：CSV読み込み</summary>
+                        <p>UTF-8 CSV：id,korean,japanese,category,label</p><a
+                            href="data:text/csv;charset=utf-8,id%2Ckorean%2Cjapanese%2Ccategory%2Clabel%0A"
+                            download="template.csv">サンプルCSV</a><label>取り込み方式<select id="importMode">
+                                <option value="merge">追加・更新（分類＋番号が同じ単語を更新）</option>
+                                <option value="replace">全単語を差し替え（学習記録も初期化）</option>
+                            </select></label><input type="file" id="csv" accept=".csv,text/csv">
+                        <p id="importStatus" role="status"></p>
+                    </details>
                 </div>
                 <div class="panel">
                     <h2>単語の追加・編集</h2>
@@ -150,6 +165,9 @@
             </section>
             <section id="settings" hidden>
                 <div class="panel">
+                    <h2>学習機能</h2><label class="check"><input id="autoSpeech" type="checkbox">自動読み上げ</label><label
+                        class="check"><input id="aiGrade" type="checkbox">AI表記揺れ判定（通信・課金あり）</label>
+                    <p id="aiStatus" role="status"></p>
                     <h2>クラウド保存</h2>
                     <p id="cloudStatus" style="overflow-wrap:anywhere" role="status">接続設定を確認中</p>
                     <p id="cloudAccount"></p><button id="cloudLogin">Googleでログイン</button><button id="cloudLogout"
@@ -175,9 +193,11 @@
     </main>
     <script src="i18n.js" defer></script>
     <script src="variants.js" defer></script>
+    <script src="ai-config.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="extras.js" defer></script>
     <script src="firebase-config.js?v=31" defer></script>
-    <script type="module" src="sync.js?v=32"></script>
+    <script type="module" src="sync.js?v=36"></script>
 </body>
 
 </html>

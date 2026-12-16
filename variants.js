@@ -1,5 +1,8 @@
 // Curated spelling variants. No automatic reading conversion.
 const DEFAULT_VARIANTS = [
+  ["きれい", "奇麗"],
+  ["きれい", "綺麗"],
+  ["引っ越す", "引越す"],
   ["よい", "良い"],
   ["たくさん", "沢山"],
   ["おもしろい", "面白い"],

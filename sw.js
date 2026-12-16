@@ -1,13 +1,15 @@
-const CACHE_NAME = "hanwords-v34-label-history";
+const CACHE_NAME = "hanwords-v36-ai-speech";
 const CORE = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
+  "./extras.js",
+  "./ai-config.js",
   "./i18n.js",
   "./variants.js",
   "./firebase-config.js?v=31",
-  "./sync.js?v=32",
+  "./sync.js?v=36",
   "./manifest.json",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
